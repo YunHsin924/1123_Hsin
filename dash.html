@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>敏捷研討會 | 報名資料儀表板</title>
+    <!-- 引入 Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Noto Sans TC', 'sans-serif'],
+                    },
+                    colors: {
+                        'primary-blue': '#4F46E5', // Indigo-600
+                        'vibrant-pink': '#EC4899', // Pink-500
+                        'accent-yellow': '#FBBF24', // Amber-400
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .vibrant-gradient {
+            background-image: linear-gradient(135deg, #4F46E5 0%, #10B981 100%); /* Indigo-600 to Emerald-500 */
+        }
+    </style>
+</head>
+<body class="font-sans min-h-screen vibrant-gradient p-4 sm:p-8">
+
+    <!-- 主容器 -->
+    <div class="max-w-7xl mx-auto">
+
+        <!-- 標題區塊 -->
+        <header class="text-center mb-10 p-6 rounded-3xl bg-white/95 backdrop-blur-sm shadow-2xl">
+            <h1 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-primary-blue leading-tight mb-2">
+                敏捷研討會報名儀表板
+            </h1>
+            <p class="mt-2 text-gray-600 text-lg font-medium">
+                即時報名人數與資料總覽
+            </p>
+            <button onclick="fetchData()" class="mt-4 bg-accent-yellow hover:bg-yellow-500 text-gray-900 font-bold py-2 px-4 rounded-xl shadow-md transition duration-150">
+                重新整理資料
+            </button>
+        </header>
+
+        <!-- 統計卡片區塊 -->
+        <div id="statsContainer" class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            <!-- 統計卡片將由 JavaScript 填充 -->
+            <div class="bg-white p-6 rounded-2xl shadow-xl border-l-4 border-primary-blue">
+                <p class="text-sm font-medium text-gray-500">總報名人數</p>
+                <p id="totalCount" class="text-4xl font-extrabold text-primary-blue mt-1">0</p>
+            </div>
+            <div class="bg-white p-6 rounded-2xl shadow-xl border-l-4 border-vibrant-pink">
+                <p class="text-sm font-medium text-gray-500">需茶點人數</p>
+                <p id="refreshmentCount" class="text-4xl font-extrabold text-vibrant-pink mt-1">0</p>
+            </div>
+            <div class="bg-white p-6 rounded-2xl shadow-xl border-l-4 border-accent-yellow">
+                <p class="text-sm font-medium text-gray-500">行政人員報名</p>
+                <p id="adminCount" class="text-4xl font-extrabold text-accent-yellow mt-1">0</p>
+            </div>
+        </div>
+
+
+        <!-- 資料表格區塊 -->
+        <div class="bg-white p-6 rounded-3xl shadow-2xl overflow-x-auto">
+            <h3 class="text-2xl font-extrabold text-gray-800 mb-4">報名清單 (最新 50 筆)</h3>
+            
+            <!-- 載入狀態/錯誤訊息 -->
+            <div id="loadingMessage" class="text-center p-8 text-lg font-medium text-gray-600">
+                <svg class="animate-spin h-5 w-5 mr-3 inline text-primary-blue" viewBox="0 0 24 24">...</svg>
+                正在從 Google Sheets 載入資料...
+            </div>
+            <div id="errorMessage" class="hidden text-center p-4 rounded-xl bg-red-100 border border-red-400 text-red-700 font-medium">
+                載入失敗，請確認 Apps Script 已正確部署並具有存取權限。
+            </div>
+
+            <!-- 資料表格 -->
+            <table id="dataTable" class="min-w-full divide-y divide-gray-200">
+                <thead class="bg-gray-50 sticky top-0">
+                    <tr>
+                        <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">時間</th>
+                        <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">姓名</th>
+                        <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Email</th>
+                        <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">單位/職稱</th>
+                        <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">點心</th>
+                        <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">會前提問</th>
+                    </tr>
+                </thead>
+                <tbody id="dataBody" class="bg-white divide-y divide-gray-200">
+                    <!-- 資料將由 JavaScript 填充 -->
+                </tbody>
+            </table>
+            
+        </div>
+        
+    </div>
+
+    <script>
+        // ** Apps Script Web 應用程式網址 (用於 POST 報名和 GET 儀表板資料) **
+        const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbz0r_nthVeJ_irtvOM4njlKU68BQQvsTM4APs3gKBt5JS-3E7DKKXdU7Kg5CWGvnSXP1A/exec'; 
+        
+        const dataBody = document.getElementById('dataBody');
+        const loadingMessage = document.getElementById('loadingMessage');
+        const errorMessage = document.getElementById('errorMessage');
+        const totalCount = document.getElementById('totalCount');
+        const refreshmentCount = document.getElementById('refreshmentCount');
+        const adminCount = document.getElementById('adminCount');
+        
+        // 輔助函式：格式化時間戳記
+        function formatTimestamp(dateValue) {
+            if (!dateValue) return '';
+            const date = new Date(dateValue);
+            // 檢查是否為有效的時間戳記
+            if (isNaN(date.getTime())) return dateValue; 
+
+            const year = date.getFullYear();
+            const month = (date.getMonth() + 1).toString().padStart(2, '0');
+            const day = date.getDate().toString().padStart(2, '0');
+            const hours = date.getHours().toString().padStart(2, '0');
+            const minutes = date.getMinutes().toString().padStart(2, '0');
+            
+            return `${year}/${month}/${day} ${hours}:${minutes}`;
+        }
+        
+        // 主要資料取得函式
+        async function fetchData() {
+            dataBody.innerHTML = '';
+            loadingMessage.classList.remove('hidden');
+            errorMessage.classList.add('hidden');
+            
+            try {
+                // 發送 GET 請求到 Apps Script
+                const response = await fetch(WEB_APP_URL, {
+                    method: 'GET',
+                    // Apps Script 的 doGet 必須設定 CORS，因此這裡不需要 no-cors
+                });
+                
+                // 由於後端 Apps Script 錯誤可能導致 response.ok 為 false
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                
+                const result = await response.json();
+                
+                if (result.status === 'success' && Array.isArray(result.data)) {
+                    const data = result.data;
+                    
+                    // 1. 數據統計
+                    totalCount.textContent = data.length;
+                    // 修正：確保 row['茶水點心'] 存在
+                    const refreshments = data.filter(row => row['茶水點心'] && row['茶水點心'].trim() === '是').length;
+                    refreshmentCount.textContent = refreshments;
+                    // 修正：確保 row['職稱'] 存在
+                    const admins = data.filter(row => row['職稱'] && row['職稱'].trim() === '行政人員').length;
+                    adminCount.textContent = admins;
+
+                    // 2. 資料表格呈現 (取最新的 50 筆)
+                    
+                    const recentData = data.slice(-50).reverse(); // 取最近 50 筆並反轉 (最新在最上面)
+                    
+                    if (recentData.length === 0) {
+                        dataBody.innerHTML = '<tr><td colspan="6" class="p-4 text-center text-gray-500">目前沒有報名資料</td></tr>';
+                    } else {
+                        recentData.forEach(row => {
+                            const tr = document.createElement('tr');
+                            tr.className = 'hover:bg-gray-100 transition duration-150';
+
+                            // 注意：Apps Script 回傳的欄位名稱必須與 Sheets 標頭完全一致
+                            // 確保 Sheets 標頭為：Timestamp, 姓名, Email, 單位, 職稱, 茶水點心, 會前提問
+                            
+                            const timestamp = formatTimestamp(row['Timestamp']);
+                            const name = row['姓名'] || '-';
+                            const email = row['Email'] || '-';
+                            const unitAndTitle = `${row['單位'] || '未知單位'} / ${row['職稱'] || '未填'}`;
+                            const refreshments = row['茶水點點心'] && row['茶水點心'].trim() === '是' ? '✅' : '❌';
+                            const question = row['會前提問'] || '無';
+                            
+                            tr.innerHTML = `
+                                <td class="px-3 py-2 whitespace-nowrap text-sm text-gray-500">${timestamp}</td>
+                                <td class="px-3 py-2 whitespace-nowrap text-sm font-medium text-gray-900">${name}</td>
+                                <td class="px-3 py-2 whitespace-nowrap text-sm text-primary-blue">${email}</td>
+                                <td class="px-3 py-2 whitespace-nowrap text-sm text-gray-700">${unitAndTitle}</td>
+                                <td class="px-3 py-2 whitespace-nowrap text-sm text-center">${refreshments}</td>
+                                <td class="px-3 py-2 text-sm text-gray-600 max-w-xs overflow-hidden truncate" title="${question}">${question}</td>
+                            `;
+                            dataBody.appendChild(tr);
+                        });
+                    }
+                    
+                } else if (result.status === 'error') {
+                     // 捕獲 Apps Script 回傳的自定義錯誤訊息
+                     throw new Error(`Apps Script Error: ${result.message}`);
+                } else {
+                     throw new Error('回應格式不正確或缺少 status 欄位。');
+                }
+                
+            } catch (error) {
+                console.error('Error fetching data:', error);
+                errorMessage.textContent = `載入失敗：${error.message}。請檢查 Apps Script 的「執行」日誌。`;
+                errorMessage.classList.remove('hidden');
+                totalCount.textContent = '---';
+                refreshmentCount.textContent = '---';
+                adminCount.textContent = '---';
+                dataBody.innerHTML = '<tr><td colspan="6" class="p-4 text-center text-red-500">資料載入失敗</td></tr>';
+            } finally {
+                loadingMessage.classList.add('hidden');
+            }
+        }
+        
+        // 頁面載入時自動載入資料
+        window.onload = fetchData;
+    </script>
+</body>
+</html>
